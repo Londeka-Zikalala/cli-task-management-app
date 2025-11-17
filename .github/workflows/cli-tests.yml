@@ -1,0 +1,44 @@
+name: CLI Tests
+
+on:
+  # TODO: Decide when this workflow should run.
+  # For now, it runs when you push to "main" or open a pull request to "main".
+  # Later, you could change the branch name if your main branch is different.
+  push:
+   ## Add branches as needed
+
+jobs:
+  test-cli:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          # TODO: Check with your lecturer which Node version to use.
+          # You can keep 20 if you are not told to change it.
+          node-version: 20
+
+      - name: Install dependencies
+        run: ## Add command to install dependencies
+
+      - name: Run test script
+        # TODO: Replace with the command to run your tests.
+    
+        run: ## Add command to run your tests
+
+      - name: CLI smoke tests
+        # TODO: Replace the echo line with real CLI commands
+        # that should run without errors. For example:
+        #
+        #   node index.js add "Action Test Task" / tasks add "Action Test Task"
+        #   node index.js list/ tasks list
+        #
+        # Later you can also test:
+        #   node index.js done 1 / tasks done 1
+        #   node index.js delete 1/ tasks delete 1
+        run: |
+          echo "TODO: add CLI smoke tests here (add, list, done, delete)"
