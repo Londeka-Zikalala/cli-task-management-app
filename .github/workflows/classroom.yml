@@ -1,0 +1,475 @@
+# .github/workflows/classroom.yml
+name: GitHub Classroom Workflow
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  pull_request:
+    branches: [ "main", "master" ]
+
+permissions:
+  contents: read
+
+jobs:
+  grading:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '20'
+        cache: 'npm'
+
+    - name: Install dependencies
+      run: |
+        npm install
+        sudo apt-get update
+        sudo apt-get install -y python3 make g++
+
+    - name: Run functional assessment
+      run: |
+        # Create a comprehensive functional tester
+        cat > functional-grader.js << 'EOF'
+        const { execSync, spawnSync } = require('child_process');
+        const fs = require('fs');
+        const path = require('path');
+
+        console.log('🧪 Starting Functional Assessment...\\n');
+
+        let totalScore = 0;
+        const maxScore = 100;
+        const testResults = [];
+
+        function runTest(name, testFn, points) {
+          console.log(`\\n## ${name} (${points} points)`);
+          try {
+            const result = testFn();
+            if (result.pass) {
+              console.log(`✅ PASS - ${points}/${points} points`);
+              totalScore += points;
+              testResults.push({ name, points, max: points, pass: true, details: result.details });
+            } else {
+              console.log(`❌ FAIL - 0/${points} points`);
+              console.log(`Details: ${result.details}`);
+              testResults.push({ name, points: 0, max: points, pass: false, details: result.details });
+            }
+          } catch (error) {
+            console.log(`❌ ERROR - 0/${points} points`);
+            console.log(`Error: ${error.message}`);
+            testResults.push({ name, points: 0, max: points, pass: false, details: error.message });
+          }
+        }
+
+        // Test 1: Database Table Creation (10 points)
+        runTest('Database Table Creation', () => {
+          // Test if the database can be initialized and table exists
+          const testScript = `
+            try {
+              const Database = require('better-sqlite3');
+              const db = new Database('test.db');
+              
+              // Try to create the table (should match student's implementation)
+              db.prepare(\`
+                CREATE TABLE IF NOT EXISTS tasks (
+                  id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  title TEXT NOT NULL,
+                  is_done INTEGER NOT NULL DEFAULT 0
+                )
+              \`).run();
+              
+              // Test if we can insert and retrieve data
+              const insert = db.prepare('INSERT INTO tasks (title) VALUES (?)');
+              const result = insert.run('Test Task');
+              
+              const tasks = db.prepare('SELECT * FROM tasks').all();
+              db.close();
+              
+              if (tasks.length > 0 && tasks[0].title === 'Test Task') {
+                console.log('TABLE_WORKS');
+              } else {
+                console.log('TABLE_FAILED');
+              }
+            } catch (error) {
+              console.log('ERROR:' + error.message);
+            }
+          `;
+          
+          fs.writeFileSync('test-table.js', testScript);
+          const result = spawnSync('node', ['test-table.js'], { encoding: 'utf8' });
+          fs.unlinkSync('test-table.js');
+          if (fs.existsSync('test.db')) fs.unlinkSync('test.db');
+          
+          if (result.stdout.includes('TABLE_WORKS')) {
+            return { pass: true, details: 'Database table can be created and used' };
+          } else {
+            return { pass: false, details: 'Database table creation failed' };
+          }
+        }, 10);
+
+        // Test 2: markTaskDone - ACTUAL FUNCTIONAL TEST (10 points)
+        runTest('markTaskDone Functionality', () => {
+          const testScript = `
+            try {
+              const db = require('./db.js');
+              
+              // Add a test task
+              db.addTask('Test Task for Marking Done');
+              const tasksBefore = db.getAllTasks();
+              const testTask = tasksBefore.find(t => t.title === 'Test Task for Marking Done');
+              
+              if (!testTask) {
+                console.log('NO_TASK_ADDED');
+                return;
+              }
+              
+              // Test if markTaskDone exists and works
+              if (typeof db.markTaskDone !== 'function') {
+                console.log('FUNCTION_MISSING');
+                return;
+              }
+              
+              // Call the student's function
+              const changes = db.markTaskDone(testTask.id);
+              
+              // Verify the task was actually marked as done
+              const tasksAfter = db.getAllTasks();
+              const updatedTask = tasksAfter.find(t => t.id === testTask.id);
+              
+              if (changes === 1 && updatedTask && updatedTask.is_done === 1) {
+                console.log('MARK_DONE_WORKS');
+              } else if (changes === 1 && updatedTask) {
+                console.log('MARK_DONE_NO_EFFECT: Task exists but is_done not updated');
+              } else if (changes === 0) {
+                console.log('MARK_DONE_NO_CHANGES: No rows affected');
+              } else {
+                console.log('MARK_DONE_UNKNOWN_FAILURE');
+              }
+              
+            } catch (error) {
+              console.log('ERROR:' + error.message);
+            }
+          `;
+          
+          fs.writeFileSync('test-mark-done.js', testScript);
+          const result = spawnSync('node', ['test-mark-done.js'], { encoding: 'utf8' });
+          fs.unlinkSync('test-mark-done.js');
+          
+          if (result.stdout.includes('MARK_DONE_WORKS')) {
+            return { pass: true, details: 'markTaskDone correctly updates task status in database' };
+          } else if (result.stdout.includes('FUNCTION_MISSING')) {
+            return { pass: false, details: 'markTaskDone function not implemented' };
+          } else {
+            return { pass: false, details: `markTaskDone not working correctly: ${result.stdout}` };
+          }
+        }, 10);
+
+        // Test 3: deleteTask - ACTUAL FUNCTIONAL TEST (10 points)
+        runTest('deleteTask Functionality', () => {
+          const testScript = `
+            try {
+              const db = require('./db.js');
+              
+              // Add a test task
+              db.addTask('Test Task for Deletion');
+              const tasksBefore = db.getAllTasks();
+              const testTask = tasksBefore.find(t => t.title === 'Test Task for Deletion');
+              
+              if (!testTask) {
+                console.log('NO_TASK_ADDED');
+                return;
+              }
+              
+              const initialCount = tasksBefore.length;
+              
+              // Test if deleteTask exists and works
+              if (typeof db.deleteTask !== 'function') {
+                console.log('FUNCTION_MISSING');
+                return;
+              }
+              
+              // Call the student's function
+              const changes = db.deleteTask(testTask.id);
+              
+              // Verify the task was actually deleted
+              const tasksAfter = db.getAllTasks();
+              const taskStillExists = tasksAfter.find(t => t.id === testTask.id);
+              
+              if (changes === 1 && !taskStillExists && tasksAfter.length < initialCount) {
+                console.log('DELETE_WORKS');
+              } else if (changes === 1 && taskStillExists) {
+                console.log('DELETE_NO_EFFECT: Task still exists after deletion');
+              } else if (changes === 0) {
+                console.log('DELETE_NO_CHANGES: No rows affected');
+              } else {
+                console.log('DELETE_UNKNOWN_FAILURE');
+              }
+              
+            } catch (error) {
+              console.log('ERROR:' + error.message);
+            }
+          `;
+          
+          fs.writeFileSync('test-delete.js', testScript);
+          const result = spawnSync('node', ['test-delete.js'], { encoding: 'utf8' });
+          fs.unlinkSync('test-delete.js');
+          
+          if (result.stdout.includes('DELETE_WORKS')) {
+            return { pass: true, details: 'deleteTask correctly removes tasks from database' };
+          } else if (result.stdout.includes('FUNCTION_MISSING')) {
+            return { pass: false, details: 'deleteTask function not implemented' };
+          } else {
+            return { pass: false, details: `deleteTask not working correctly: ${result.stdout}` };
+          }
+        }, 10);
+
+        // Test 4: CLI Add Command (10 points)
+        runTest('CLI Add Command', () => {
+          // Test the actual CLI command
+          const result = spawnSync('node', ['index.js', 'add', 'CLI Test Task'], { 
+            encoding: 'utf8',
+            timeout: 10000 
+          });
+          
+          if (result.status === 0) {
+            // Verify the task was actually added to the database
+            const verifyScript = `
+              const db = require('./db.js');
+              const tasks = db.getAllTasks();
+              const cliTask = tasks.find(t => t.title === 'CLI Test Task');
+              console.log(cliTask ? 'CLI_ADD_WORKS' : 'CLI_ADD_FAILED');
+            `;
+            fs.writeFileSync('verify-cli-add.js', verifyScript);
+            const verify = spawnSync('node', ['verify-cli-add.js'], { encoding: 'utf8' });
+            fs.unlinkSync('verify-cli-add.js');
+            
+            if (verify.stdout.includes('CLI_ADD_WORKS')) {
+              return { pass: true, details: 'CLI add command works and persists data' };
+            } else {
+              return { pass: false, details: 'CLI command runs but task not saved to database' };
+            }
+          } else {
+            return { pass: false, details: 'CLI add command failed to execute' };
+          }
+        }, 10);
+
+        // Test 5: CLI List Command (5 points)
+        runTest('CLI List Command', () => {
+          const result = spawnSync('node', ['index.js', 'list'], { 
+            encoding: 'utf8',
+            timeout: 10000 
+          });
+          
+          const output = result.stdout + result.stderr;
+          
+          // Check for meaningful output
+          const hasTasks = output.includes('TODO') || output.includes('DONE') || 
+                          output.includes('task') || output.includes('Task');
+          const hasFormatting = output.includes('[') && output.includes(']'); // Basic formatting
+          
+          if (result.status === 0 && hasTasks) {
+            return { pass: true, details: 'List command shows tasks with formatting' };
+          } else if (result.status === 0) {
+            return { pass: false, details: 'List command runs but may not show tasks correctly' };
+          } else {
+            return { pass: false, details: 'List command failed to execute' };
+          }
+        }, 5);
+
+        // Test 6: CLI Done Command (5 points)
+        runTest('CLI Done Command', () => {
+          // First add a task to mark as done
+          spawnSync('node', ['index.js', 'add', 'Task to Complete'], { encoding: 'utf8' });
+          
+          const result = spawnSync('node', ['index.js', 'done', '1'], { 
+            encoding: 'utf8',
+            timeout: 10000 
+          });
+          
+          if (result.status === 0) {
+            // Verify the task was actually marked done in database
+            const verifyScript = `
+              const db = require('./db.js');
+              const tasks = db.getAllTasks();
+              const task = tasks.find(t => t.title === 'Task to Complete');
+              console.log(task && task.is_done === 1 ? 'CLI_DONE_WORKS' : 'CLI_DONE_FAILED');
+            `;
+            fs.writeFileSync('verify-cli-done.js', verifyScript);
+            const verify = spawnSync('node', ['verify-cli-done.js'], { encoding: 'utf8' });
+            fs.unlinkSync('verify-cli-done.js');
+            
+            if (verify.stdout.includes('CLI_DONE_WORKS')) {
+              return { pass: true, details: 'CLI done command updates task status' };
+            } else {
+              return { pass: false, details: 'CLI command runs but task status not updated' };
+            }
+          } else {
+            return { pass: false, details: 'CLI done command failed to execute' };
+          }
+        }, 5);
+
+        // Test 7: CLI Delete Command (5 points)
+        runTest('CLI Delete Command', () => {
+          // First add a task to delete
+          spawnSync('node', ['index.js', 'add', 'Task to Delete'], { encoding: 'utf8' });
+          
+          const result = spawnSync('node', ['index.js', 'delete', '1'], { 
+            encoding: 'utf8',
+            timeout: 10000 
+          });
+          
+          if (result.status === 0) {
+            // Verify the task was actually deleted from database
+            const verifyScript = `
+              const db = require('./db.js');
+              const tasks = db.getAllTasks();
+              const taskExists = tasks.find(t => t.title === 'Task to Delete');
+              console.log(taskExists ? 'CLI_DELETE_FAILED' : 'CLI_DELETE_WORKS');
+            `;
+            fs.writeFileSync('verify-cli-delete.js', verifyScript);
+            const verify = spawnSync('node', ['verify-cli-delete.js'], { encoding: 'utf8' });
+            fs.unlinkSync('verify-cli-delete.js');
+            
+            if (verify.stdout.includes('CLI_DELETE_WORKS')) {
+              return { pass: true, details: 'CLI delete command removes tasks' };
+            } else {
+              return { pass: false, details: 'CLI command runs but task not deleted' };
+            }
+          } else {
+            return { pass: false, details: 'CLI delete command failed to execute' };
+          }
+        }, 5);
+
+        // Test 8: Data Persistence (10 points)
+        runTest('Data Persistence', () => {
+          const testScript = `
+            // First session - add a task
+            const db1 = require('./db.js');
+            db1.addTask('Persistence Test Task');
+            const count1 = db1.getAllTasks().length;
+            
+            // Simulate new application instance
+            delete require.cache[require.resolve('./db.js')];
+            const db2 = require('./db.js');
+            const count2 = db2.getAllTasks().length;
+            
+            if (count1 === count2 && count1 > 0) {
+              console.log('PERSISTENCE_WORKS');
+            } else {
+              console.log('PERSISTENCE_FAILED:' + count1 + ' vs ' + count2);
+            }
+          `;
+          
+          fs.writeFileSync('test-persistence.js', testScript);
+          const result = spawnSync('node', ['test-persistence.js'], { encoding: 'utf8' });
+          fs.unlinkSync('test-persistence.js');
+          
+          if (result.stdout.includes('PERSISTENCE_WORKS')) {
+            return { pass: true, details: 'Tasks persist between application sessions' };
+          } else {
+            return { pass: false, details: 'Data persistence not working correctly' };
+          }
+        }, 10);
+
+        // Test 9: Chalk Usage (5 points)
+        runTest('Chalk Usage', () => {
+          const indexContent = fs.readFileSync('index.js', 'utf8');
+          const hasGreen = indexContent.includes('chalk.green');
+          const hasYellow = indexContent.includes('chalk.yellow');
+          const hasCyan = indexContent.includes('chalk.cyan');
+          
+          if (hasGreen && hasYellow && hasCyan) {
+            return { pass: true, details: 'Uses chalk for success, warning, and heading colors' };
+          } else if (hasGreen || hasYellow || hasCyan) {
+            return { pass: false, details: 'Partial chalk usage detected' };
+          } else {
+            return { pass: false, details: 'No chalk color usage found' };
+          }
+        }, 5);
+
+        // Test 10: Output Readability (10 points)
+        runTest('Output Readability', () => {
+          const indexContent = fs.readFileSync('index.js', 'utf8');
+          
+          // Check for clear user messages
+          const requiredMessages = [
+            /Added task/,
+            /No tasks yet/,
+            /Your tasks/,
+            /Marked task.*done/,
+            /Deleted task/,
+            /No task found/
+          ];
+          
+          const matches = requiredMessages.filter(pattern => pattern.test(indexContent)).length;
+          
+          if (matches >= 5) {
+            return { pass: true, details: `Clear user messages (${matches}/6 found)` };
+          } else if (matches >= 3) {
+            return { pass: false, details: `Some user messages missing (${matches}/6 found)` };
+          } else {
+            return { pass: false, details: `Limited user feedback (${matches}/6 found)` };
+          }
+        }, 10);
+
+        // Test 11: npm test (5 points)
+        runTest('npm test', () => {
+          try {
+            const packageJson = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+            if (packageJson.scripts && packageJson.scripts.test) {
+              const result = spawnSync('npm', ['test'], { encoding: 'utf8', timeout: 30000 });
+              if (result.status === 0) {
+                return { pass: true, details: 'npm test runs successfully' };
+              }
+            }
+            return { pass: false, details: 'npm test not configured or failing' };
+          } catch (error) {
+            return { pass: false, details: 'Error running npm test' };
+          }
+        }, 5);
+
+        // Test 12: GitHub Actions (10 points)
+        runTest('GitHub Actions', () => {
+          if (fs.existsSync('.github/workflows/cli-tests.yml')) {
+            const workflow = fs.readFileSync('.github/workflows/cli-tests.yml', 'utf8');
+            const hasNodeSetup = workflow.includes('setup-node');
+            const hasNpmInstall = workflow.includes('npm install');
+            const hasCLITests = workflow.includes('node index.js');
+            
+            if (hasNodeSetup && hasNpmInstall && hasCLITests) {
+              return { pass: true, details: 'GitHub Actions workflow properly configured' };
+            } else {
+              return { pass: false, details: 'Workflow exists but incomplete' };
+            }
+          } else {
+            return { pass: false, details: 'No GitHub Actions workflow found' };
+          }
+        }, 10);
+
+        // Calculate competency
+        const percentage = (totalScore / maxScore) * 100;
+        const competent = percentage >= 60;
+
+        // Display final results
+        console.log('\\n' + '='.repeat(60));
+        console.log('📊 FINAL FUNCTIONAL ASSESSMENT RESULTS');
+        console.log('='.repeat(60));
+        console.log(`Total Score: ${totalScore}/${maxScore}`);
+        console.log(`Percentage: ${percentage.toFixed(1)}%`);
+        console.log(`Competency: ${competent ? 'C (Competent)' : 'NYC (Not Yet Competent)'}`);
+        
+        // Clean up database file
+        if (fs.existsSync('tasks.db')) {
+          fs.unlinkSync('tasks.db');
+        }
+        
+        console.log('\\n💡 Assessment complete. Students must implement:');
+        console.log('   - markTaskDone function in db.js');
+        console.log('   - deleteTask function in db.js'); 
+        console.log('   - Complete CLI commands in index.js');
+        console.log('   - Proper SQL queries for database operations');
+        EOF
+
+        node functional-grader.js
