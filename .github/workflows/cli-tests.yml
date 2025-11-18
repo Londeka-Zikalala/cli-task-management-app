@@ -2,8 +2,6 @@ name: CLI Tests
 
 on:
   # TODO: Decide when this workflow should run.
-  # For now, it runs when you push to "main" or open a pull request to "main".
-  # Later, you could change the branch name if your main branch is different.
   push:
    ## Add branches as needed
 
