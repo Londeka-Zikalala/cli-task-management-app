@@ -78,7 +78,6 @@ program
   .command("done <id>")
   .description("Mark a task as done")
   .action((id) => {
-    const changed = markTaskDone(Number(id));
 
     if (changed === 0) {
       console.log(chalk.yellow(`No task found with id ${id}.`));
