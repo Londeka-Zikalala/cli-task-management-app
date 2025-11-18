@@ -18,9 +18,8 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          # TODO: Check with your lecturer which Node version to use.
-          # You can keep 20 if you are not told to change it.
-          node-version: 20
+
+          node-version: # Your node version
 
       - name: Install dependencies
         run: ## Add command to install dependencies
