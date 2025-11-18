@@ -1,0 +1,46 @@
+name: Task Manager CLI Assessment
+
+on:
+  workflow_dispatch:  # Manual trigger only (instructor runs after due date)
+
+permissions:
+  contents: read
+
+jobs:
+  autograde:
+    runs-on: ubuntu-latest
+    if: ${{ github.actor != 'github-classroom[bot]' }}  # Hide from students
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '20'
+        cache: 'npm'
+
+    - name: Install dependencies
+      run: |
+        npm install
+        sudo apt-get update
+        sudo apt-get install -y python3 make g++
+
+    - name: Run functional assessment
+      id: grade
+      run: |
+        node .github/classroom/grader.js
+
+    - name: Upload assessment results
+      uses: actions/upload-artifact@v3
+      with:
+        name: assessment-results
+        path: assessment-report.json
+        retention-days: 90
+
+    - name: Create summary
+      run: |
+        echo "## Task Manager CLI Assessment Complete" >> $GITHUB_STEP_SUMMARY
+        echo "**Note: Detailed results are available for instructor review.**" >> $GITHUB_STEP_SUMMARY
+        echo "Assessment completed at: $(date)" >> $GITHUB_STEP_SUMMARY
